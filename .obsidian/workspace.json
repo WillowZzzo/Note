@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "AI infra/线代/AI_Infra_数学基础01_矩阵与张量并行.md",
+                "file": "AI infra/AI_Infra_数学基础02_从线性变换到多层神经网络.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "AI_Infra_数学基础01_矩阵与张量并行"
+              "title": "AI_Infra_数学基础02_从线性变换到多层神经网络"
             }
           }
         ]
@@ -203,13 +203,15 @@
   },
   "active": "856689afa8791b29",
   "lastOpenFiles": [
+    "FFN的数学原理与张量并行实现.md",
+    "AI infra/AI_Infra_数学基础02_从线性变换到多层神经网络.md",
+    "AI infra/线代/AI_Infra_数学基础01_矩阵与张量并行.md",
+    "AI infra/推理服务 Inference Serving.md",
     "AI infra/线代",
     "AI infra/1.md",
-    "AI infra/线代/AI_Infra_数学基础01_矩阵与张量并行.md",
     "未命名.base",
     "欢迎.md",
     "daily-report/2026-11-15.md",
-    "AI infra/推理服务 Inference Serving.md",
     "AI_Infra_数学基础01_矩阵与张量并行.md",
     "github日报/workflow.md",
     "github日报/GitHub 自动日报.md",
