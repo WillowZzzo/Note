@@ -2,7 +2,7 @@
   "remoteURL": "https://github.com/WillowZzzo/Note.git",
   "gitLocation": "",
   "syncinterval": 0,
-  "isSyncOnLoad": true,
+  "isSyncOnLoad": false,
   "checkStatusOnLoad": true,
   "noticeLevel": "ALL",
   "showSyncSuccessNotice": true
