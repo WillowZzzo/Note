@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "AI infra/Transformer架构/01_矩阵与张量并行.md",
+                "file": "Vibe Coding/00_Vibe_Coding全流程.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "01_矩阵与张量并行"
+              "title": "00_Vibe_Coding全流程"
             }
           }
         ]
@@ -203,13 +203,14 @@
   },
   "active": "bb050eb7c72c7721",
   "lastOpenFiles": [
+    "Vibe Coding/01_产品需求与原型迭代.md",
+    "AI infra/Transformer架构/01_矩阵与张量并行.md",
     "Vibe Coding/00_Vibe_Coding全流程.md",
     "Vibe Coding",
     "未命名.md",
     "AI infra/Transformer架构/03_FFN的原理与张量并行.md",
     "AI infra/Transformer架构/04_Token_Embedding到Attention机制.md",
     "AI infra/Transformer架构/05_Transformer_Block工作原理.md",
-    "AI infra/Transformer架构/01_矩阵与张量并行.md",
     "AI infra/Transformer架构/AI_Infra_数学基础02_从线性变换到多层神经网络.md",
     "AI infra/Transformer架构/AI_Infra_数学基础03_FFN的数学原理与张量并行实现.md",
     "AI infra/Transformer架构/02_从线性变换到多层神经网络.md",
