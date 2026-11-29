@@ -16,7 +16,7 @@ status: 已审核
 # AI Infra 数学基础（五）：一个 Transformer Block 如何工作？
 
 > [!abstract] 本篇核心问题
-> 在 [[AI_Infra_数学基础04_从Token_Embedding到Attention基本原理|笔记 04]] 中，我们学习了 Attention 的计算原理。但 **Attention 与 FFN 究竟怎样协作？为什么 Attention 已经收集了上下文信息，还需要 FFN 进一步处理？**
+> 在 [[04_Token_Embedding到Attention机制|笔记 04]] 中，我们学习了 Attention 的计算原理。但 **Attention 与 FFN 究竟怎样协作？为什么 Attention 已经收集了上下文信息，还需要 FFN 进一步处理？**
 
 本篇沿用 **“苹果很甜”** 的一个数字例子，串起 Token 特征、QKV、Attention 加权求和、FFN 和残差连接。暂时不讨论多层 Transformer、Logits 和自回归生成。
 
@@ -67,7 +67,7 @@ $$
 
 ### 2.1 QKV 权重矩阵从哪里来？
 
-在 [[AI_Infra_数学基础01_矩阵与张量并行|笔记 01]] 中，已经学习过：
+在 [[01_矩阵与张量并行|笔记 01]] 中，已经学习过：
 
 $$
 Y=XW
@@ -243,7 +243,7 @@ $$
 
 ## 3. FFN：为什么 Attention 后还要进一步加工？
 
-[[AI_Infra_数学基础03_FFN的数学原理与张量并行实现|笔记 03]] 已经讲过 FFN 的一般形式：
+[[03_FFN的原理与张量并行|笔记 03]] 已经讲过 FFN 的一般形式：
 
 $$
 \operatorname{FFN}(H)=\phi(HW_1+b_1)W_2+b_2
@@ -395,7 +395,7 @@ flowchart TD
 
 ## 相关笔记
 
-- [[AI_Infra_数学基础01_矩阵与张量并行|笔记 01：矩阵乘法与张量并行]]
-- [[AI_Infra_数学基础02_从线性变换到多层神经网络|笔记 02：多层网络与非线性]]
-- [[AI_Infra_数学基础03_FFN的数学原理与张量并行实现|笔记 03：FFN 的数学原理]]
-- [[AI_Infra_数学基础04_从Token_Embedding到Attention基本原理|笔记 04：Token Embedding 与 Attention]]
+- [[01_矩阵与张量并行|笔记 01：矩阵乘法与张量并行]]
+- [[02_从线性变换到多层神经网络|笔记 02：多层网络与非线性]]
+- [[03_FFN的原理与张量并行|笔记 03：FFN 的数学原理]]
+- [[04_Token_Embedding到Attention机制|笔记 04：Token Embedding 与 Attention]]
