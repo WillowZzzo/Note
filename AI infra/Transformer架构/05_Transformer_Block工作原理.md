@@ -1,6 +1,7 @@
 ---
-title: "AI Infra 数学基础（五）：一个 Transformer Block 如何工作？"
+title: "05_Transformer_Block工作原理"
 aliases:
+  - "AI Infra 数学基础（五）：一个 Transformer Block 如何工作？"
   - 一个 Transformer Block 如何工作
   - Attention 与 FFN 的协作
 tags:
@@ -13,7 +14,7 @@ tags:
 status: 已审核
 ---
 
-# AI Infra 数学基础（五）：一个 Transformer Block 如何工作？
+# 05_Transformer_Block工作原理
 
 > [!abstract] 本篇核心问题
 > 在 [[04_Token_Embedding到Attention机制|笔记 04]] 中，我们学习了 Attention 的计算原理。但 **Attention 与 FFN 究竟怎样协作？为什么 Attention 已经收集了上下文信息，还需要 FFN 进一步处理？**
