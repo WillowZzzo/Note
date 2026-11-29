@@ -1,6 +1,7 @@
 ---
-title: "AI Infra 数学基础（四）：从 Token Embedding 到 Attention 的基本原理"
+title: "04_Token_Embedding到Attention机制"
 aliases:
+  - "AI Infra 数学基础（四）：从 Token Embedding 到 Attention 的基本原理"
   - Token Embedding 与 Attention
   - Attention 基础原理
 tags:
@@ -13,7 +14,7 @@ tags:
 status: 已审核
 ---
 
-# AI Infra 数学基础（四）：从 Token Embedding 到 Attention 的基本原理
+# 04_Token_Embedding到Attention机制
 
 > [!abstract] 本文要解决的问题
 > 大语言模型如何将文本转换为能够参与矩阵运算的数字？为什么 Token 需要位置信息？为什么 Transformer 需要 Attention？Attention 如何让不同 Token 之间的信息发生交互？
