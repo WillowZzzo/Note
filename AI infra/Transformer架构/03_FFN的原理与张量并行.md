@@ -1,6 +1,7 @@
 ---
-title: "AI Infra 数学基础（三）：FFN 的数学原理与张量并行实现"
+title: "03_FFN的原理与张量并行"
 aliases:
+  - "AI Infra 数学基础（三）：FFN 的数学原理与张量并行实现"
   - FFN 数学原理与张量并行
   - FFN 与 TP
 tags:
@@ -12,7 +13,7 @@ tags:
 status: 已审核
 ---
 
-# AI Infra 数学基础（三）：FFN 的数学原理与张量并行实现
+# 03_FFN的原理与张量并行
 
 > [!abstract] 本文要解决的问题
 > 为什么 Transformer 中的 FFN 通常先扩展特征维度，再映射回原来的维度？这两次矩阵运算究竟在计算什么？如果将 FFN 拆分给多张 GPU，为什么通常采用第一层列并行、第二层行并行？
