@@ -18,7 +18,7 @@ status: 已审核
 > [!abstract] 本文要解决的问题
 > 大语言模型如何将文本转换为能够参与矩阵运算的数字？为什么 Token 需要位置信息？为什么 Transformer 需要 Attention？Attention 如何让不同 Token 之间的信息发生交互？
 
-本文承接前三篇笔记，从神经网络的输入开始，逐步建立 Transformer 中 Attention 的基本计算思想。本篇暂不展开 Q、K、V、Softmax 和多头注意力的内部计算，这些概念留待后续专题推导。
+本文承接前三篇笔记，从 Token 初始特征出发，理解 Attention 为什么存在、如何加权求和，再简要介绍**点积、QKV 的来源与完整注意力计算链**。Softmax、RoPE 的详细数学推导和多头注意力的实现留待深入专题。下一篇将串联 Attention、FFN 与完整 Transformer。
 
 ---
 
@@ -378,6 +378,132 @@ $$
 
 ---
 
+### 5.3 Q、K、V 从哪里来？
+
+在笔记 01 中，我们已经知道矩阵乘法能重新组合特征：$Y=XW$。Attention 对输入隐藏特征矩阵 $X$ 使用三套**可学习的投影权重**：
+
+$
+\boxed{Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V}
+$
+
+| 向量 | 名称 | 主要作用 |
+|---|---|---|
+| Q | Query（查询） | 当前 Token 用什么表示去匹配其他位置 |
+| K | Key（键） | 候选位置提供什么表示用于被匹配 |
+| V | Value（值） | 被关注的位置实际提供什么信息用于聚合 |
+
+每个 Token 都从自己的当前隐藏特征生成 Q、K、V；同一层的 Token 通常**共享**对应的 $W_Q,W_K,W_V$，不是每个 Token 独有一套权重。
+
+**图 4：QKV 的来源**
+
+```mermaid
+flowchart TD
+ X["当前 Token 隐藏特征 X"] --> WQ["乘以 W_Q"] --> Q["Q：查询"]
+ X --> WK["乘以 W_K"] --> K["K：匹配"]
+ X --> WV["乘以 W_V"] --> V["V：提供信息"]
+```
+
+> [!important] Embedding 和隐藏状态的区别
+> Embedding 是查表得到的初始 Token 特征；经过 Transformer 层后，隐藏状态会变化。某层使用的 $X$ 是该层输入的隐藏状态，因此 QKV 也会随上下文与层数而变化。
+
+### 5.4 点积：Attention 如何比较 Q 与 K？
+
+向量点积的规则是：**对应元素相乘，再相加**。这就是此前矩阵乘法中的基本运算。
+
+例如，以“苹果很甜”为贯穿例子，假设处理“甜”时，它的 Query 以及两个候选位置的 Key（均为教学数值）为：
+
+$
+Q_{\text{甜}}=[1,2],\quad K_{\text{苹果}}=[2,3],\quad K_{\text{很}}=[0,1]
+$
+
+逐一计算：
+
+$
+\begin{aligned}
+Q_{\text{甜}}\cdot K_{\text{苹果}} &=1\times2+2\times3=8\\
+Q_{\text{甜}}\cdot K_{\text{很}} &=1\times0+2\times1=2
+\end{aligned}
+$
+
+这里“苹果”的**原始点积匹配分数**更大。注意点积同时受到向量方向和长度影响，不是绝对的语义相似度。
+
+当序列中有很多 Token 时，可以通过一次矩阵乘法得到各个 Query 与各个 Key 的分数：
+
+$
+\boxed{S=QK^T}
+$
+
+例如有 3 个 Token，每个 Query/Key 是 2 维：
+
+$
+Q\in\mathbb R^{3\times2},\qquad K^T\in\mathbb R^{2\times3}
+$
+
+$
+\boxed{S\in\mathbb R^{3\times3}}
+$
+
+分数矩阵的**行**对应发起查询的 Token，**列**对应被匹配的 Token。$K^T$ 表示转置，以便让 Query 的行与 Key 的各个向量进行点积。
+
+### 5.5 从分数到权重，再到输出
+
+**原始点积分数还不是最终注意力权重。** 典型的缩放点积注意力先对分数进行缩放，按需要使用 Mask，再通过 Softmax 生成非负且每行总和为 1 的权重，最后对 Value 向量加权求和。
+
+$
+\boxed{\operatorname{Attention}(Q,K,V)
+=\operatorname{softmax}\left(\frac{QK^T}{\sqrt{d_k}}+M\right)V}
+$
+
+其中：
+
+- $d_k$ 是 Key 的向量维度；除以 $\sqrt{d_k}$ 用于缩放分数。
+- $M$ 表示按需要加入的掩码。对不允许关注的位置进行屏蔽。
+- Softmax 将有效位置的分数转为注意力权重。
+- 右侧最后的 $V$ 提供被聚合的信息内容。
+
+> [!tip] 当前阶段不需要深入的细节
+> 目前不要求掌握 Softmax 指数公式、缩放推导或 RoPE 旋转矩阵。只要理解 **Q/K 计算匹配分数 → 得到权重 → 用权重对 V 求和** 即可。
+
+**图 5：完整 Attention 计算链**
+
+```mermaid
+flowchart TD
+ X["当前隐藏状态 X"] --> QKV["投影得到 Q、K、V"]
+ QKV --> S["QK^T：匹配分数"]
+ S --> A["缩放 + Mask（按需） + Softmax"]
+ A --> W["注意力权重"]
+ W --> O["与 V 做加权求和"]
+ QKV --> V["Value 向量 V"]
+ V --> O
+ O --> OUT["聚合上下文的 Attention 输出"]
+```
+
+### 5.6 让“苹果很甜”的例子走到底
+
+仍然关注“甜”。为了只演示加权求和，假设两个候选位置的注意力权重分别为：
+
+$
+a_{\text{苹果}}=0.8,\qquad a_{\text{很}}=0.2
+$
+
+对应 Value 为：
+
+$
+V_{\text{苹果}}=[2,0],\qquad V_{\text{很}}=[0,1]
+$
+
+那么两位置的聚合示例为：
+
+$
+\begin{aligned}
+O_{\text{甜}}&=0.8[2,0]+0.2[0,1]\\
+&=\boxed{[1.6,0.2]}
+\end{aligned}
+$
+
+这说明 Attention 能将其他位置的信息组合进当前 Token 的新表示。**0.8、0.2 是另行假设的示例权重，不是上一节 8、2 两个原始分数经 Softmax 得到的准确结果。** 实际自回归模型还需要遵守因果掩码，当前位置不能关注未来位置。
+
+
 ## 6. FFN 与 Attention 的区别
 
 | 维度 | FFN | Attention |
@@ -397,7 +523,7 @@ $$
 
 ## 7. 全文知识总结
 
-**图 4：从文本到 Attention 的知识链**
+**图 6：从文本到 Attention 的知识链**
 
 ```mermaid
 flowchart TD
@@ -419,21 +545,18 @@ flowchart TD
 
 ---
 
-## 8. 后续知识衔接
+## 8. 后续知识衔接：从 Attention 到 Transformer
 
-目前的关键问题：
+现在已经知道：Token 经 Embedding 获得初始特征；Q、K、V 由当前隐藏状态投影得到；Q、K 的点积提供匹配分数；缩放、掩码与 Softmax 将分数转为权重；最后对 V 加权求和，得到 Attention 输出。
 
-$$
-O_i=\sum_j a_{ij}V_j
-$$
+下一个问题是：
 
-**注意力权重 $a_{ij}$ 究竟如何计算？**
+**Attention 已经收集了上下文信息，为什么后面还需要 FFN？**
 
-后续按以下顺序学习：
+笔记 05 将沿用“苹果很甜”的例子，串起 **Attention 输出 → FFN 特征加工 → Norm 与残差 → 多层 Transformer → Logits → 自回归生成**。
 
-**向量点积 → Query 与 Key 的相关性计算 → Softmax → Value 加权求和 → 完整 Self-Attention。**
+QKV 的大矩阵逐项推导、Softmax 的数值稳定性和 RoPE 的旋转细节留待后续深入专题。
 
-这部分暂不并入笔记 04，避免一次引入过多新知识。
 
 ---
 
@@ -446,4 +569,4 @@ $$
 - [[Transformer Block]]：Attention、FFN 和残差连接如何组合？
 
 > [!info] 笔记定位
-> 本篇解释 Attention 为什么需要存在，以及其加权求和的基本数学思想；QKV、Softmax 和多头注意力留待后续专题。
+> 本篇解释 Attention 的动机、点积与 QKV 的基本原理，以及注意力权重如何聚合 Value；Softmax、RoPE 和多头注意力的深入推导留待后续专题。
