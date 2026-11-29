@@ -13,7 +13,7 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "AI infra/AI_Infra_数学基础03_FFN的数学原理与张量并行实现.md",
+                "file": "AI infra/线代/AI_Infra_数学基础03_FFN的数学原理与张量并行实现.md",
                 "mode": "source",
                 "source": false
               },
@@ -83,7 +83,7 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 605.5
   },
   "right": {
     "id": "958d8e1f83d4563f",
@@ -203,8 +203,10 @@
   },
   "active": "856689afa8791b29",
   "lastOpenFiles": [
-    "AI infra/AI_Infra_数学基础02_从线性变换到多层神经网络.md",
-    "AI infra/AI_Infra_数学基础03_FFN的数学原理与张量并行实现.md",
+    "AI infra/线代/AI_Infra_数学基础05_一个Transformer_Block如何工作.md",
+    "AI infra/线代/AI_Infra_数学基础04_从Token_Embedding到Attention基本原理.md",
+    "AI infra/线代/AI_Infra_数学基础02_从线性变换到多层神经网络.md",
+    "AI infra/线代/AI_Infra_数学基础03_FFN的数学原理与张量并行实现.md",
     "FFN的数学原理与张量并行实现.md",
     "AI infra/线代/AI_Infra_数学基础01_矩阵与张量并行.md",
     "AI infra/推理服务 Inference Serving.md",
