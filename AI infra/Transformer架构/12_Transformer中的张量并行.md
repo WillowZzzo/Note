@@ -6,118 +6,200 @@ status: 已整理
 
 # 12_Transformer中的张量并行
 
-## 一、先看一个 Transformer Block
+## 一、基本原理
 
-一个常见的 Transformer Block 包含两个主要计算模块。Attention 让当前 Token 从上下文中收集信息，FFN 再对每个 Token 的特征做非线性变换。两个模块还会配合归一化和残差连接。
+一个 Transformer Block 主要包含 Attention 和 FFN 两个计算模块，以及归一化和残差连接。
 
-张量并行（TP）让多张 GPU 一起计算同一层。下面用两张 GPU 处理同一个 Token，看看它们什么时候可以各算各的，什么时候需要交换数据。
+```mermaid
+flowchart TD
+    X["输入隐藏状态"] --> N1["Norm"] --> A["Attention<br/>融合不同 Token 的信息"] --> R1["残差连接"]
+    R1 --> N2["Norm"] --> F["FFN<br/>进行非线性特征变换"] --> R2["残差连接"] --> Y["输出隐藏状态"]
+    classDef attn fill:#EAF2FC,stroke:#91B7D8,color:#315E88
+    classDef ffn fill:#E7F4EB,stroke:#93C4AB,color:#36785B
+    class A attn
+    class F ffn
+```
 
-> [!tip] 看每一步时，先问一句
-> 现在每张 GPU 手里有哪些数据？下一步用这些数据能算出什么？
+当模型规模较大时，可以将 Attention 和 FFN 中的权重矩阵拆分到不同 GPU 上，由多张 GPU 共同完成计算。
 
-## 二、两种分工方式
+这种方式称为 **张量并行（Tensor Parallelism，TP）**，主要用于分摊权重显存和计算量。
 
-沿用 [[01_矩阵与张量并行]] 的写法 $Y=XW$。权重矩阵的每一列对应一个输出特征，每一行对应一个输入特征。
+## 二、Attention 的张量并行
 
-| 分工方式 | 每张 GPU 算什么 | 如何得到完整结果 |
-|---|---|---|
-| 列并行 | 一部分输出特征的完整值 | 按顺序拼接 |
-| 行并行 | 每个输出特征的部分贡献 | 对应位置相加 |
+假设采用 GQA 架构，使用两张 GPU 进行张量并行（TP = 2）。
 
-如果每张卡都需要完整结果，可以用 **All-Gather** 收集并拼接分片，或用 **All-Reduce（SUM）** 把各卡的部分贡献求和，让每张卡都拿到总和。
+| 模型参数 | 数值 |
+|---|---:|
+| 隐藏层维度 | 4 |
+| Q Head 数量 | 4 |
+| KV Head 数量 | 2 |
+| Head 维度 | 1 |
+| FFN 中间维度 | 8 |
 
-## 三、Attention 如何分给两张 GPU？
+本例采用简单的人工权重，省略 Norm、RoPE 等细节，重点观察 GPU 之间如何分配权重与合并结果。
 
-假设隐藏维度为 4，采用 GQA，共有 4 个 Q 头、2 个 KV 头，每头 1 维。两张 GPU 起初都有完整输入 [1, 2, 3, 4]。为方便手算，省略归一化和位置编码，直接给出各头的示例输出。
+### 2.1 QKV 投影：列并行
 
-### 3.1 列并行计算 QKV
+Attention 中的不同 Head 可以独立进行计算，因此可以将不同的 Head 分配给不同 GPU。
 
-两张卡使用相同的输入，各自持有 QKV 投影矩阵中不同的列，负责不同的注意力头。
+```mermaid
+flowchart TD
+    X["完整输入隐藏状态 X"] --> G0["GPU 0<br/>Q1、Q2<br/>共享 K1、V1"]
+    X --> G1["GPU 1<br/>Q3、Q4<br/>共享 K2、V2"]
+    classDef gpu0 fill:#DBEAFE,stroke:#91B7D8,color:#315E88
+    classDef gpu1 fill:#DCFCE7,stroke:#93C4AB,color:#36785B
+    class G0 gpu0
+    class G1 gpu1
+```
 
-| GPU | 负责的头 | 本地 Attention 输出 |
-|---|---|---|
-| GPU 0 | Q₁、Q₂，共享 K₁、V₁ | [1, 2] |
-| GPU 1 | Q₃、Q₄，共享 K₂、V₂ | [3, 4] |
-
-每张卡都有自己需要的 K、V，可以在本地完成匹配和加权求和。现在两张卡各有两个数。
-
-### 3.2 为什么输出投影按行切？
-
-如果在单卡上计算，输出投影会接收四个数 [1, 2, 3, 4]。假设第一列权重为 [1, 0, 1, 0]，先只看第一个输出怎么算。
-
-**计算规则**是每个输入乘以对应权重，再把贡献加起来。
-
-$$
-y_1=1\times1+2\times0+3\times1+4\times0=4
-$$
-
-现在前两个输入在 GPU 0，后两个在 GPU 1。把上面的算式从中间分开：
-
-| GPU | 手里的输入 | 对第一个输出的贡献 |
-|---|---|---|
-| GPU 0 | [1, 2] | $1\times1+2\times0=1$ |
-| GPU 1 | [3, 4] | $3\times1+4\times0=3$ |
-
-最后加起来，$1+3=4$，与单卡结果一致。
-
-**每张卡持有哪些输入，就给它对应的权重行。** GPU 0 用前两行，GPU 1 用后两行。这样两张卡都能直接开算，省去了先用 All-Gather 收齐四个输入的步骤。
-
-### 3.3 All-Reduce 后，两张卡的结果一样吗？
-
-对其余输出也按同样的方法计算。假设完整输出投影权重为：
+但是 Q、K、V 并不是直接存在的，而是由输入隐藏状态与投影权重矩阵相乘得到的。
 
 $$
-W_O=\begin{bmatrix}
-1&0&1&0\\
-0&1&0&1\\
-1&0&0&1\\
-0&1&1&0
-\end{bmatrix}
+Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V
 $$
 
-| 阶段 | GPU 0 | GPU 1 |
-|---|---|---|
-| 输出投影前 | [1, 2] | [3, 4] |
-| 各自算出的部分贡献 | [1, 2, 1, 2] | [3, 4, 4, 3] |
-| All-Reduce 求和后 | [4, 6, 5, 5] | [4, 6, 5, 5] |
+为了让不同 GPU 产生不同的 Q、K、V，可以将投影权重矩阵按列拆分。
 
-两张卡现在都有相同的完整结果。各自在本地加回原始输入，完成残差连接：
+![QKV 投影的列并行](assets/tp12-qkv-column.svg)
+
+完整 QKV 投影权重矩阵（4 × 8，本例按 GQA 分组排列）拆成两个 4 × 4 的矩阵。两张 GPU 使用相同的完整输入，分别与各自颜色对应的权重相乘。
+
+GPU 0 产生第一组 QKV，GPU 1 产生第二组 QKV。
+
+这种按照输出特征拆分权重矩阵的方式，称为 **列并行（Column Parallelism）**。
+
+### 2.2 各 GPU 独立计算 Attention
+
+由于每张 GPU 已经拥有自己所负责的 Q Head 和对应的 KV Head（包括本地 KV Cache），因此可以独立完成 Attention 计算。
+
+本篇不再展开 Attention 内部的计算过程，直接假设四个 Head 得到以下输出：
+
+```mermaid
+flowchart TD
+    G0["GPU 0<br/>Q1、Q2"] --> A0["本地 Attention"] --> O0["Head 1、Head 2<br/>输出 [1, 1]"]
+    G1["GPU 1<br/>Q3、Q4"] --> A1["本地 Attention"] --> O1["Head 3、Head 4<br/>输出 [2, 2]"]
+    classDef gpu0 fill:#DBEAFE,stroke:#91B7D8,color:#315E88
+    classDef gpu1 fill:#DCFCE7,stroke:#93C4AB,color:#36785B
+    class G0,A0,O0 gpu0
+    class G1,A1,O1 gpu1
+```
+
+这一过程不需要在两张 GPU 之间交换 Head 的计算结果。
+
+### 2.3 输出投影：行并行
+
+**为什么需要输出投影？**
+
+不同 Attention Head 可以关注不同的信息，但最终需要将这些 Head 的信息融合起来，形成新的隐藏状态。
+
+这一过程称为 **输出投影（Output Projection）**，使用权重矩阵 $W_O$ 进行线性变换。
+
+```mermaid
+flowchart TD
+    A["Head 1、Head 2<br/>[1, 1]"] --> O["输出投影 Wₒ<br/>融合各 Head 信息"]
+    B["Head 3、Head 4<br/>[2, 2]"] --> O
+    O --> Y["Attention 输出<br/>[3, 5, 3, 4]"]
+    classDef gpu0 fill:#DBEAFE,stroke:#91B7D8,color:#315E88
+    classDef gpu1 fill:#DCFCE7,stroke:#93C4AB,color:#36785B
+    classDef fusion fill:#EEEAF8,stroke:#B9ADD3,color:#67568A
+    class A gpu0
+    class B gpu1
+    class O fusion
+```
+
+输出投影不是简单地拼接，而是利用权重矩阵重新组合各 Head 的信息。计算公式为：
 
 $$
-[1,2,3,4]+[4,6,5,5]=[5,8,8,9]
+Y=OW_O
 $$
 
-## 四、FFN 为什么也能先列并行、再行并行？
+其中 $O$ 表示各 Head 逻辑上拼接后的输出。这里的“输出投影”指 Attention 模块的输出投影，不是整个模型生成 Token 时的最终投影。
 
-### 4.1 为什么先扩维再降维？
+此时前两个 Head 的输出在 GPU 0，后两个 Head 的输出在 GPU 1。为了避免先将所有 Head 的输出收集起来，可以直接将输出投影权重矩阵按行拆分。
 
-接着处理上面的四维向量。假设这个 FFN 的维度变化是 **4 → 8 → 4**。
+![Attention 输出投影的行并行](assets/tp12-attention-row.svg)
 
-- **扩到 8 维**。第一层用 8 组不同的权重，给原来的 4 个数构造出 8 种特征组合。
-- **经过激活函数**。例如 ReLU 会保留正值、把负值变为零，让不同的输入产生不同的激活结果。
-- **回到 4 维**。第二层把加工后的 8 个特征重新组合成 4 个数，方便与原来的四维输入做残差相加。
+蓝色输入与蓝色权重相乘，绿色输入与绿色权重相乘。每张 GPU 得到的是完整输出的一部分贡献，需要通过 AllReduce（SUM）逐元素求和。
 
-扩维提供更多构造特征的空间。即使在单张 GPU 上，这个 FFN 仍然是 4 → 8 → 4。使用两张卡改变的是计算分工。
+完成 AllReduce 后，两张 GPU 都得到完整且相同的输出 [3, 5, 3, 4]。
 
-### 4.2 两张卡如何接力？
+这种按照输入特征拆分权重矩阵的方式，称为 **行并行（Row Parallelism）**。
 
-两张卡都从 [5, 8, 8, 9] 开始。把 8 个中间特征平均分配，每张卡负责 4 个。
+经过残差连接后，将 Attention 输出加回原始输入 [1, 2, 3, 4]，得到新的隐藏状态 [4, 7, 6, 8]，进入 FFN。
 
-| 步骤 | GPU 0 | GPU 1 |
-|---|---|---|
-| 第一层列并行 | 计算前 4 个特征 | 计算后 4 个特征 |
-| 本地 ReLU | 处理前 4 个 | 处理后 4 个 |
-| 第二层行并行 | 用权重前 4 行 | 用权重后 4 行 |
-| All-Reduce | 得到完整四维输出 | 得到相同的四维输出 |
+## 三、FFN 的张量并行
 
-这里与 Attention 输出投影的道理一样。两张卡各有一半输入，恰好可以各算一半贡献。求和后，每张卡再加回 FFN 的输入，得到这个 Block 的输出。
+FFN 通常先将隐藏层映射到更高维的空间，进行非线性特征变换，再恢复到原来的隐藏层维度，以便进行残差连接。
 
-## 五、模型有很多层时会怎样？
+```mermaid
+flowchart TD
+    X["输入（4 维）"] --> W1["第一层线性变换<br/>4 → 8 · 扩展特征维度"]
+    W1 --> A["激活函数"] --> W2["第二层线性变换<br/>8 → 4 · 恢复隐藏层维度"] --> Y["输出（4 维）"]
+    classDef first fill:#EAF2FC,stroke:#91B7D8,color:#315E88
+    classDef second fill:#E7F4EB,stroke:#93C4AB,color:#36785B
+    class W1 first
+    class W2 second
+```
 
-本例中，Attention 和 FFN 各有一次列并行阶段、一次行并行阶段，分别在输出投影后做一次 All-Reduce。下一层 Block 再重复这个过程。
+### 3.1 第一层：列并行
 
-如果模型有 32 个这样的 Block，一次前向计算中，这两处合计需要 $32\times2=64$ 次 All-Reduce。
+假设 FFN 将隐藏层维度从 4 扩展至 8。
 
-这是常见的 TP 方案。实际模型可以有更多投影矩阵，也可以采用其他通信方式。判断如何切分时，先看下一步需要哪些输入，再看本地数据够不够用。
+可以将 4 × 8 的权重矩阵按列拆分，每张 GPU 负责产生 4 个中间特征。
 
-相关笔记：[[03_FFN的原理与张量并行]]、[[06_残差连接与RMSNorm]]、[[10_MHA_GQA与MQA的原理]]。
+![FFN 第一层的列并行](assets/tp12-ffn-column.svg)
+
+两张 GPU 各自完成矩阵乘法与本地激活函数计算，8 个中间特征分别保存在两张 GPU 上，无需卡间通信。
+
+### 3.2 第二层：行并行
+
+接下来需要通过第二层线性变换，将中间维度从 8 恢复至 4。
+
+由于输入特征已经分开，可以直接将 8 × 4 的权重矩阵按行拆分，按照各 GPU 已有的中间特征分别进行计算。
+
+![FFN 第二层的行并行](assets/tp12-ffn-row.svg)
+
+通过 AllReduce 求和后，得到完整的 4 维输出。经过残差连接，完成整个 Transformer Block 的计算，两张 GPU 均拥有完整的输出隐藏状态，可以继续计算下一个 Block。
+
+## 四、总结
+
+### 4.1 为什么先列并行，再行并行？
+
+因为列并行产生的局部特征，可以直接作为行并行的输入，省去中间特征的拼接操作，从而减少卡间通信。
+
+| 概念 | 含义 |
+|---|---|
+| 列并行 | 按输出特征划分权重 |
+| 行并行 | 按输入特征划分权重 |
+| AllGather | 收集并拼接数据 |
+| AllReduce（SUM） | 对各 GPU 的部分结果求和，并同步完整结果 |
+
+### 4.2 Transformer Block 的完整并行流程
+
+```mermaid
+flowchart TD
+    X["输入隐藏状态"] --> Q["Attention：QKV 投影<br/>列并行"]
+    Q --> A["各 GPU 独立计算 Attention"]
+    A --> O["输出投影<br/>行并行"]
+    O --> R1["第 1 次 AllReduce"]
+    R1 --> C1["残差连接"]
+    C1 --> F1["FFN：扩展维度<br/>列并行"]
+    F1 --> F2["非线性激活"]
+    F2 --> F3["恢复维度<br/>行并行"]
+    F3 --> R2["第 2 次 AllReduce"]
+    R2 --> C2["残差连接"] --> N["下一个 Transformer Block"]
+    classDef attn fill:#EAF2FC,stroke:#91B7D8,color:#315E88
+    classDef ffn fill:#E7F4EB,stroke:#93C4AB,color:#36785B
+    classDef comm fill:#EEEAF8,stroke:#B9ADD3,color:#67568A
+    class Q,A,O attn
+    class F1,F2,F3 ffn
+    class R1,R2 comm
+```
+
+在经典 TP 实现中，一个 Transformer Block 通常包含两次 AllReduce：Attention 输出投影后一次，FFN 第二层线性变换后一次。
+
+假设模型有 32 个 Block，一次前向传播就需要进行 64 次 AllReduce（仅计上述两处，实际通信次数和方式取决于模型结构与框架优化）。
+
+这也是 GPU 之间的通信带宽和延迟会影响张量并行性能的原因。
+
+相关笔记：[[01_矩阵与张量并行]]、[[03_FFN的原理与张量并行]]、[[05_Transformer_Block工作原理]]、[[06_残差连接与RMSNorm]]、[[10_MHA_GQA与MQA的原理]]。
